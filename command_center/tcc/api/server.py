@@ -6,13 +6,15 @@ Mutating endpoints require ``Authorization: Bearer $TCC_API_TOKEN`` when that en
 
 from __future__ import annotations
 
+import hmac
 import os
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
 
 from ..config import load_config
 from ..orchestrator import Orchestrator
@@ -33,6 +35,29 @@ def create_app(config_path: str | None = None, start_loops: bool = True) -> Fast
         await orch.stop(stop_bots=os.environ.get("TCC_STOP_BOTS_ON_EXIT") == "1")
 
     app = FastAPI(title="Trading Command Center", version="0.1.0", lifespan=lifespan)
+
+    @app.middleware("http")
+    async def api_guard(request: Request, call_next):
+        """Every /api call needs the bearer token when TCC_API_TOKEN is set (reads included).
+
+        Requests that arrive through a tunnel or reverse proxy (they carry forwarding headers) are
+        refused outright when no token is set, so the API and kill switch can never be exposed to
+        the internet without one.
+        """
+        if request.url.path.startswith("/api/") and request.method != "OPTIONS":
+            token = os.environ.get("TCC_API_TOKEN", "")
+            forwarded = any(h in request.headers for h in ("cf-connecting-ip", "x-forwarded-for", "forwarded"))
+            if not token and forwarded:
+                return JSONResponse({"detail": "remote access requires TCC_API_TOKEN on the station"}, 403)
+            if token and not hmac.compare_digest(request.headers.get("authorization", ""), f"Bearer {token}"):
+                return JSONResponse({"detail": "missing/invalid bearer token"}, 401)
+        return await call_next(request)
+
+    # added after the guard so CORS wraps it: 401/403 answers still carry CORS headers
+    origins = [o.strip() for o in os.environ.get("TCC_CORS_ORIGINS", "").split(",") if o.strip()]
+    if origins:
+        app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST"],
+                           allow_headers=["Authorization"], max_age=600)
     app.state.orch = orch
     S = orch.store
 

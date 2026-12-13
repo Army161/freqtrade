@@ -33,6 +33,17 @@ services:
       driver: json-file
       options: { max-size: "20m", max-file: "5" }
 
+  # Optional: a Cloudflare quick tunnel so the hosted dashboard (Vercel) can reach this station
+  # without opening router ports. Start with:  docker compose --profile remote up -d
+  # then read the public https URL with:       docker compose logs tunnel | findstr trycloudflare
+  # The API refuses ALL tunnelled requests unless TCC_API_TOKEN is set in .env.
+  tunnel:
+    image: cloudflare/cloudflared:2024.12.2
+    profiles: ["remote"]
+    command: tunnel --no-autoupdate --url http://tcc:8800
+    depends_on: [tcc]
+    restart: unless-stopped
+
 volumes:
   tcc_state:
   tcc_data:

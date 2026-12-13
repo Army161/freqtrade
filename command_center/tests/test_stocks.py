@@ -157,3 +157,44 @@ def test_no_keys_means_no_trading(tmp_path, monkeypatch):
     monkeypatch.delenv("ALPACA_API_SECRET_KEY", raising=False)
     d = DipDesk(Store(tmp_path / "s.db"), CFG)
     assert "skipped" in d.trade(_scan(("AAA", "BUY", 100.0, 95.0, 110.0)))
+
+
+# ---- API guard (remote access) -----------------------------------------------------------------
+def _client(tmp_path, monkeypatch, token="", origins=""):
+    from fastapi.testclient import TestClient
+
+    from tcc.api.server import create_app
+    cfgf = tmp_path / "station.yaml"
+    cfgf.write_text(f"station:\n  state_dir: {tmp_path / 'state'}\n")
+    monkeypatch.setenv("TCC_API_TOKEN", token)
+    monkeypatch.setenv("TCC_CORS_ORIGINS", origins)
+    return TestClient(create_app(str(cfgf), start_loops=False))
+
+
+def test_api_open_locally_without_token(tmp_path, monkeypatch):
+    c = _client(tmp_path, monkeypatch)
+    assert c.get("/api/events").status_code == 200
+
+
+def test_api_refuses_tunnelled_requests_without_token(tmp_path, monkeypatch):
+    c = _client(tmp_path, monkeypatch)
+    assert c.get("/api/events", headers={"cf-connecting-ip": "1.2.3.4"}).status_code == 403
+    assert c.post("/api/kill", headers={"x-forwarded-for": "1.2.3.4"}).status_code == 403
+
+
+def test_api_token_required_on_reads_and_actions(tmp_path, monkeypatch):
+    c = _client(tmp_path, monkeypatch, token="s3cret")
+    assert c.get("/api/events").status_code == 401
+    assert c.get("/api/events", headers={"Authorization": "Bearer nope"}).status_code == 401
+    assert c.get("/api/events", headers={"Authorization": "Bearer s3cret"}).status_code == 200
+    assert c.get("/").status_code == 200  # the page itself holds no data
+
+
+def test_api_cors_only_for_listed_origin(tmp_path, monkeypatch):
+    c = _client(tmp_path, monkeypatch, token="t", origins="https://tcc.vercel.app")
+    pre = {"Origin": "https://tcc.vercel.app", "Access-Control-Request-Method": "GET",
+           "Access-Control-Request-Headers": "authorization"}
+    ok = c.options("/api/events", headers=pre)
+    assert ok.headers.get("access-control-allow-origin") == "https://tcc.vercel.app"
+    bad = c.options("/api/events", headers={**pre, "Origin": "https://evil.example"})
+    assert bad.headers.get("access-control-allow-origin") is None

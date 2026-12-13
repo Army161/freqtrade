@@ -54,7 +54,8 @@ pre{white-space:pre-wrap;background:#080a0f;padding:8px;border-radius:6px;max-he
   <span id="riskstate" class="badge ok">RISK OK</span>
   <span class="mut" id="sub"></span>
   <span class="spacer"></span>
-  <input id="token" placeholder="API token (optional)" type="password">
+  <input id="api" placeholder="Station URL (blank = this host)" style="width:220px">
+  <input id="token" placeholder="API token" type="password">
   <button onclick="act('/api/research/run')">Run research</button>
   <button onclick="act('/api/agents/run')">Run agents</button>
   <button class="danger" onclick="if(confirm('KILL SWITCH: stop entries, force-exit all positions and stop every bot?'))act('/api/kill')">KILL SWITCH</button>
@@ -92,15 +93,23 @@ pre{white-space:pre-wrap;background:#080a0f;padding:8px;border-radius:6px;max-he
 </main>
 <script>
 const $=id=>document.getElementById(id);
-const tok=$('token');try{tok.value=localStorage.getItem('tcc_token')||''}catch(e){}
-tok.onchange=()=>{try{localStorage.setItem('tcc_token',tok.value)}catch(e){}};
+const tok=$('token'), apiEl=$('api');
+try{tok.value=localStorage.getItem('tcc_token')||'';apiEl.value=localStorage.getItem('tcc_api')||''}catch(e){}
+// ?api=https://your-tunnel.example lets a bookmark carry the station address (never the token)
+try{const q=new URLSearchParams(location.search).get('api');if(q){apiEl.value=q}}catch(e){}
+const save=()=>{try{localStorage.setItem('tcc_token',tok.value);localStorage.setItem('tcc_api',apiEl.value)}catch(e){};refresh();refreshStocks()};
+tok.onchange=save;apiEl.onchange=save;
+const base=()=>apiEl.value.trim().replace(/\/+$/,'');
+const hdr=()=>tok.value?{Authorization:'Bearer '+tok.value}:{};
 const pct=(x,d=2)=>x==null?'–':(x*100).toFixed(d)+'%';
 const usd=x=>x==null?'–':'$'+Number(x).toLocaleString(undefined,{maximumFractionDigits:2});
 const cls=x=>x>0?'pos':x<0?'neg':'mut';
 const ago=t=>{const s=Date.now()/1000-t;return s<60?Math.round(s)+'s':s<3600?Math.round(s/60)+'m':s<86400?Math.round(s/3600)+'h':Math.round(s/86400)+'d'};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-async function get(u){const r=await fetch(u);return r.json()}
-async function act(u){const h=tok.value?{Authorization:'Bearer '+tok.value}:{};const r=await fetch(u,{method:'POST',headers:h});
+async function get(u){const r=await fetch(base()+u,{headers:hdr()});
+  if(r.status===401||r.status===403){const j=await r.json().catch(()=>({}));throw new Error(j.detail||('HTTP '+r.status))}
+  return r.json()}
+async function act(u){const r=await fetch(base()+u,{method:'POST',headers:hdr()});
   const j=await r.json().catch(()=>({}));if(!r.ok)alert(JSON.stringify(j));refresh()}
 let chart;
 function kpi(l,v,c=''){return `<div class="kpi"><div class="l">${l}</div><div class="v ${c}">${v}</div></div>`}
@@ -163,7 +172,7 @@ async function refresh(){
     return `<div class="ev"><span class="t">${ago(a.ts)}</span><div><b>${esc(a.agent)}</b> <span class="pill">${esc(a.provider)}</span>
     ${a.applied?'<span class="pos">applied</span>':'<span class="mut">not applied</span>'}<div class="note">${esc(p.rationale||JSON.stringify(p).slice(0,220))}</div></div></div>`}).join('')||'<p class="note">Agents run every interval; first cycle starts ~1 min after launch.</p>';
   $('events').innerHTML=ev.map(e=>`<div class="ev"><span class="t">${ago(e.ts)}</span><span class="lv-${e.level}">[${esc(e.source)}] ${esc(e.message)}</span></div>`).join('');
-  }catch(e){$('sub').textContent='API unreachable: '+e}
+  }catch(e){$('sub').textContent='Station not reachable: '+e.message+' — enter your Station URL and API token at the top right.'}
 }
 const STC={BUY:'pos',stabilizing:'',falling_knife:'neg',no_dip:'mut',excluded:'mut'};
 async function refreshStocks(){
