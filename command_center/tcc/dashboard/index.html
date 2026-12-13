@@ -110,7 +110,8 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 async function get(u){const r=await fetch(base()+u,{headers:hdr()});
   if(r.status===401||r.status===403){const j=await r.json().catch(()=>({}));throw new Error(j.detail||('HTTP '+r.status))}
   return r.json()}
-async function act(u){const r=await fetch(base()+u,{method:'POST',headers:hdr()});
+async function act(u){let r;try{r=await fetch(base()+u,{method:'POST',headers:hdr()})}
+  catch(e){alert('Station not reachable: '+e.message);return}
   const j=await r.json().catch(()=>({}));if(!r.ok)alert(JSON.stringify(j));refresh()}
 let chart;
 function kpi(l,v,c=''){return `<div class="kpi"><div class="l">${l}</div><div class="v ${c}">${v}</div></div>`}
