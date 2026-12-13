@@ -146,3 +146,26 @@ command_center/
   tests/                 pytest suite
 ../user_data/strategies/TCCGenome.py   the single Freqtrade strategy that runs any genome
 ```
+
+## Remote control panel (Vercel)
+
+Vercel hosts only the dashboard page. The trading engine, bots and database keep running on your
+PC or VM, because Vercel cannot run long-lived processes. The hosted page talks to your station
+over a tunnel.
+
+1. **Host the page.** In Vercel, choose Add New → Project and import `Army161/freqtrade`. Set
+   Root Directory to `command_center/tcc/dashboard` and Framework Preset to `Other`, then deploy.
+2. **Lock the station.** In `command_center/.env`, set `TCC_API_TOKEN` to a long random string
+   and `TCC_CORS_ORIGINS` to your Vercel URL (for example `https://trading-command-center.vercel.app`).
+3. **Open the tunnel.** Run `docker compose --profile remote up -d --build`. Then
+   `docker compose logs tunnel` shows a `https://….trycloudflare.com` address.
+4. **Connect the page.** Open your Vercel URL, paste the tunnel address into *Station URL* and
+   your token into *API token*.
+
+Security notes:
+
+- The API refuses every request that arrives through the tunnel unless `TCC_API_TOKEN` is set.
+- When a token is set, every `/api` call needs it.
+- A link with `?api=` that points at a different station never receives your saved token.
+- The quick-tunnel address changes each time the tunnel restarts. For a fixed address, use a named
+  Cloudflare tunnel.

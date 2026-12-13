@@ -96,7 +96,8 @@ const $=id=>document.getElementById(id);
 const tok=$('token'), apiEl=$('api');
 try{tok.value=localStorage.getItem('tcc_token')||'';apiEl.value=localStorage.getItem('tcc_api')||''}catch(e){}
 // ?api=https://your-tunnel.example lets a bookmark carry the station address (never the token)
-try{const q=new URLSearchParams(location.search).get('api');if(q){apiEl.value=q}}catch(e){}
+// A link pointing at a different station never receives the saved token: it must be typed again.
+try{const q=new URLSearchParams(location.search).get('api');if(q&&q.trim().replace(/\/+$/,'')!==apiEl.value.trim().replace(/\/+$/,'')){apiEl.value=q;tok.value=''}}catch(e){}
 const save=()=>{try{localStorage.setItem('tcc_token',tok.value);localStorage.setItem('tcc_api',apiEl.value)}catch(e){};refresh();refreshStocks()};
 tok.onchange=save;apiEl.onchange=save;
 const base=()=>apiEl.value.trim().replace(/\/+$/,'');
