@@ -192,7 +192,9 @@ async function refreshStocks(){
   }catch(e){$('stk_head').textContent='stock desk unavailable: '+e}
 }
 refreshStocks();setInterval(refreshStocks,30000);
-async function showLog(n){const j=await get('/api/bots/'+n+'/log');$('logcard').style.display='';$('logtitle').textContent='Log · '+n;$('log').textContent=j.log||'(empty)'}
+async function showLog(n){$('logcard').style.display='';$('logtitle').textContent='Log · '+n;
+  try{const j=await get('/api/bots/'+n+'/log');$('log').textContent=j.log||'(empty)'}
+  catch(e){$('log').textContent='Could not load log: '+e.message}}
 refresh();setInterval(refresh,5000);
 </script>
 </body>
