@@ -93,7 +93,8 @@ def test_rules_cycle_reports(orch):
 
 def test_chart_from_downloaded_data(orch, tmp_path):
     n = 300
-    t = pd.date_range("2026-01-01", periods=n, freq="1h", tz="UTC")
+    # Freqtrade writes millisecond-resolution dates; the chart must not assume nanoseconds
+    t = pd.date_range("2026-01-01", periods=n, freq="1h", tz="UTC").as_unit("ms")
     c = 100 + np.cumsum(np.random.default_rng(0).normal(0, 1, n))
     pd.DataFrame({"date": t, "open": c, "high": c + 1, "low": c - 1, "close": c, "volume": 1.0}).to_feather(
         tmp_path / "user_data" / "data" / "okx" / "BTC_USDT-1h.feather")
@@ -101,5 +102,7 @@ def test_chart_from_downloaded_data(orch, tmp_path):
     d = run(chart_data(orch, "BTC/USDT", "1h", None, 200))
     assert d["source"] == "downloaded data" and len(d["candles"]) == 200
     assert d["candles"][-1]["close"] == pytest.approx(c[-1]) and "ema20" in d["indicators"]
+    assert d["candles"][-1]["time"] == int(t[-1].timestamp())
+    assert d["candles"][1]["time"] - d["candles"][0]["time"] == 3600
     with pytest.raises(ValueError):
         run(chart_data(orch, "BTC/USDT", "7m", None, 200))

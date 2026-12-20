@@ -346,7 +346,14 @@ class Operator:
         if m:
             pair = m.group(1).upper()
             pair = pair if "/" in pair else pair + "/USDT"
-            return json.dumps(await self.execute("get_market", {"pair": pair}, "rules", "chat"))
+            m = await self.execute("get_market", {"pair": pair}, "rules", "chat")
+            if "error" in m:
+                return f"{pair}: {m['error']}"
+            e = m.get("ema", {})
+            ema = " · ".join(f"{k.upper()} {v:,.2f}" for k, v in e.items())
+            return (f"{m['pair']} {m['timeframe']}: last {m['last']:,.2f} ({m['change_pct_window']:+.2f}% over the "
+                    f"chart window), trend {m['trend']}. {ema}. Open bot trades on it: {len(m['open_trades'])}. "
+                    f"(source: {m['source']})")
         if "connector" in t:
             return json.dumps(await self.execute("list_connectors", {}, "rules", "chat"))
         if t in ("help", "?"):

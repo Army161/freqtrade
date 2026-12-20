@@ -17,6 +17,12 @@ from pathlib import Path
 import pandas as pd
 
 TIMEFRAMES = ("1m", "5m", "15m", "1h", "4h", "1d")
+_EPOCH = pd.Timestamp("1970-01-01", tz="UTC")
+
+
+def _to_unix_s(dates) -> pd.Series:
+    """Datetimes -> unix seconds, whatever the stored resolution (Freqtrade feather files use ms)."""
+    return ((pd.to_datetime(dates, utc=True) - _EPOCH) // pd.Timedelta(seconds=1)).astype("int64")
 
 
 def _frame_from_rows(rows: list[list], cols: list[str]) -> pd.DataFrame:
@@ -24,7 +30,7 @@ def _frame_from_rows(rows: list[list], cols: list[str]) -> pd.DataFrame:
     if "__date_ts" in df:
         df["t"] = (pd.to_numeric(df["__date_ts"]) // 1000).astype("int64")
     else:
-        df["t"] = (pd.to_datetime(df["date"], utc=True).astype("int64") // 10**9).astype("int64")
+        df["t"] = _to_unix_s(df["date"])
     return df
 
 
@@ -38,7 +44,7 @@ def _local_candles(datadir: Path, pair: str, tf: str) -> pd.DataFrame | None:
         else:
             df = pd.DataFrame(json.loads(f.read_text()), columns=["date", "open", "high", "low", "close", "volume"])
             df["date"] = pd.to_datetime(df["date"], unit="ms", utc=True)
-        df["t"] = (pd.to_datetime(df["date"], utc=True).astype("int64") // 10**9).astype("int64")
+        df["t"] = _to_unix_s(df["date"])
         return df
     return None
 
