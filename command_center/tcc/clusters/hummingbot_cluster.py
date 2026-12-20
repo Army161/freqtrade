@@ -63,7 +63,8 @@ class HummingbotCluster:
         self.cfg = cfg["clusters"]["hummingbot"]
         self.station = cfg["station"]
         self.home = Path(self.cfg["home"]).expanduser().resolve()
-        self.python = Path(self.cfg.get("python") or self.home / ".venv/bin/python")
+        from ..procutil import resolve_bin
+        self.python = Path(resolve_bin(str(self.cfg.get("python") or self.home / ".venv/bin/python"), "python"))
         self.worker = worker
         self.state_dir = state_dir
 
@@ -136,7 +137,7 @@ class HummingbotCluster:
 
 # ---- live / paper nodes ---------------------------------------------------------------
 import os  # noqa: E402
-import signal  # noqa: E402
+from ..procutil import spawn_kwargs, terminate_tree  # noqa: E402
 
 import yaml  # noqa: E402
 
@@ -202,7 +203,7 @@ class HummingbotNodes:
         p = subprocess.Popen([str(self.hb.python), str(launcher), "--headless",
                               "-p", self.password, "--v2", script_file],
                              cwd=self.hb.home, stdout=log, stderr=subprocess.STDOUT,
-                             start_new_session=True, env={**os.environ, "HEADLESS_MODE": "true"})
+                             env={**os.environ, "HEADLESS_MODE": "true"}, **spawn_kwargs())
         self.procs[name] = p
         self.store.execute("UPDATE bots SET pid=?, status='running', started=? WHERE name=?",
                            (p.pid, time.time(), name))
@@ -213,11 +214,8 @@ class HummingbotNodes:
     def stop(self, name: str, final_status: str = "stopped") -> None:
         p = self.procs.pop(name, None)
         pid = p.pid if p else (self.store.query("SELECT pid FROM bots WHERE name=?", (name,)) or [{}])[0].get("pid")
-        if pid:
-            try:
-                os.killpg(pid, signal.SIGTERM)
-            except (ProcessLookupError, PermissionError):
-                pass
+        if pid and (p is not None or pid_matches(pid, name)):
+            terminate_tree(pid, timeout=20)
         self.store.execute("UPDATE bots SET status=?, pid=NULL WHERE name=?", (final_status, name))
         if final_status == "retired":
             self.store.execute("UPDATE genomes SET status='retired' WHERE id=(SELECT genome_id FROM bots "

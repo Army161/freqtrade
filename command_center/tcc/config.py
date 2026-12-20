@@ -67,6 +67,8 @@ def load_config(path: str | Path | None = None) -> dict:
     for k in ("state_dir", "freqtrade_root", "freqtrade_bin"):
         p = Path(st[k])
         st[k] = str(p if p.is_absolute() else (ROOT / p).resolve())
+    from .procutil import resolve_bin
+    st["freqtrade_bin"] = resolve_bin(st["freqtrade_bin"], "freqtrade")  # .venv/Scripts on Windows
     hb = cfg["clusters"]["hummingbot"]
     p = Path(hb["home"]).expanduser()
     hb["home"] = str(p if p.is_absolute() else (ROOT / p).resolve())

@@ -9,27 +9,17 @@ from __future__ import annotations
 import json
 import os
 import secrets
-import signal
 import subprocess
 import time
 from pathlib import Path
 
 import httpx
 
+from ..procutil import pid_matches, spawn_kwargs, terminate_tree
 from ..store import Store
 from .ft_config import build_config
 
-
-def pid_matches(pid: int, marker: str) -> bool:
-    try:
-        cmd = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
-    except OSError:
-        try:  # no /proc (macOS): fall back to existence check
-            os.kill(pid, 0)
-            return not Path("/proc").exists()
-        except OSError:
-            return False
-    return marker in cmd
+__all__ = ["FreqtradeCluster", "FtClient", "pid_matches"]
 
 
 class FtClient:
@@ -163,8 +153,7 @@ class FreqtradeCluster:
                "--db-url", f"sqlite:///{bdir / 'trades.sqlite'}",
                "--logfile", str(bdir / "bot.log")]
         log = open(bdir / "stdout.log", "ab")
-        p = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, cwd=root,
-                             start_new_session=True)
+        p = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, cwd=root, **spawn_kwargs())
         self.procs[name] = p
         self.store.execute("UPDATE bots SET pid=?, status='running', started=? WHERE name=?",
                            (p.pid, time.time(), name))
@@ -172,16 +161,9 @@ class FreqtradeCluster:
     def stop(self, name: str, final_status: str = "stopped") -> None:
         p = self.procs.pop(name, None)
         pid = p.pid if p else (self.store.query("SELECT pid FROM bots WHERE name=?", (name,)) or [{}])[0].get("pid")
-        if pid:
-            try:
-                os.killpg(pid, signal.SIGTERM)
-            except (ProcessLookupError, PermissionError):
-                pass
-            if p:
-                try:
-                    p.wait(20)
-                except subprocess.TimeoutExpired:
-                    os.killpg(pid, signal.SIGKILL)
+        # only signal a stored PID if it really is this bot (PIDs get reused after reboots)
+        if pid and (p is not None or pid_matches(pid, name)):
+            terminate_tree(pid, timeout=20)
         self.store.execute("UPDATE bots SET status=?, pid=NULL WHERE name=?", (final_status, name))
         self.store.event("info", "cluster", f"{name} -> {final_status}")
 

@@ -1,5 +1,7 @@
 import asyncio
 import random
+import shutil
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -206,7 +208,8 @@ def test_only_manual_deploy_can_go_live(tmp_path, monkeypatch):
     monkeypatch.setenv("TCC_EXCHANGE_KEY", "k")
     monkeypatch.setenv("TCC_EXCHANGE_SECRET", "s")
     cfg = {"station": {"mode": "live", "exchange": "okx", "pairs": ["BTC/USDT"], "freqtrade_root": str(tmp_path),
-                       "freqtrade_bin": "/bin/true"},
+                       # any executable that exits at once (portable stand-in for /bin/true)
+                       "freqtrade_bin": shutil.which("true") or sys.executable},
            "clusters": {"freqtrade": {"base_port": 9100}}, "capital": {"paper_wallet_per_bot": 100},
            "risk": {}}
     st = Store(tmp_path / "s.db")
