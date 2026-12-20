@@ -91,6 +91,42 @@ def create_app(config_path: str | None = None, start_loops: bool = True) -> Fast
     def agents(limit: int = 30):
         return S.query("SELECT * FROM agent_notes ORDER BY id DESC LIMIT ?", (limit,))
 
+    @app.get("/api/chart")
+    async def chart(pair: str | None = None, timeframe: str = "1h", bot: str | None = None, limit: int = 500):
+        from ..charting import chart_data
+        try:
+            return await chart_data(orch, pair or cfg["station"]["pairs"][0], timeframe, bot,
+                                    max(50, min(limit, 1500)))
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        except Exception as e:  # noqa: BLE001 - exchange/network errors reach the UI as text
+            raise HTTPException(502, f"chart data unavailable: {e}") from e
+
+    # ---- operator agent ----------------------------------------------------------------
+    @app.get("/api/operator")
+    def operator_state(limit: int = 60):
+        op = orch.operator
+        return {"brain": op._brain(), "enabled": cfg["operator"]["enabled"],
+                "interval_minutes": cfg["operator"]["interval_minutes"],
+                "status": orch.status.get("operator", "idle"), "last_run": orch.status.get("operator_last"),
+                "history": op.history()[-limit:], "paused_by_operator": S.kv_get("operator_paused", [])}
+
+    @app.get("/api/operator/connectors")
+    async def operator_connectors():
+        import asyncio
+        return await asyncio.to_thread(orch.operator.connectors.listing)
+
+    @app.post("/api/operator/chat", dependencies=[Depends(auth)])
+    async def operator_chat(body: dict):
+        try:
+            return await orch.operator.chat(str(body.get("text", "")))
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.post("/api/operator/run", dependencies=[Depends(auth)])
+    async def operator_run():
+        return await orch.operator.autonomous_cycle()
+
     @app.get("/api/bots/{name}/log")
     def bot_log(name: str, n: int = 60):
         if name.startswith("hb-"):

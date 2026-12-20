@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 
 from .agents.agents import PortfolioManager, ResearchDirector, RiskOfficer
+from .agents.operator import Operator
 from .agents.providers import make_providers
 from .clusters.freqtrade_cluster import FreqtradeCluster
 from .clusters.hummingbot_cluster import HummingbotCluster, HummingbotNodes
@@ -67,6 +68,7 @@ class Orchestrator:
         self.director = ResearchDirector(self.store, providers)
         self.officer = RiskOfficer(self.store, providers)
         self.pm = PortfolioManager(self.store, providers)
+        self.operator = Operator(self, cfg["operator"])
         self.status = {"research": "idle", "agents": "idle", "started": time.time(),
                        "providers": [p.name for p in providers]}
         self._tasks: list[asyncio.Task] = []
@@ -199,6 +201,22 @@ class Orchestrator:
                 await self.agents()
             await asyncio.sleep(self.cfg["agents"]["interval_minutes"] * 60)
 
+    async def operator_loop(self):
+        await asyncio.sleep(90)  # let the first risk ticks land so it sees real numbers
+        while True:
+            oc = self.cfg["operator"]
+            if oc["enabled"]:
+                try:
+                    self.status["operator"] = "thinking"
+                    await self.operator.autonomous_cycle()
+                except Exception as e:  # noqa: BLE001
+                    log.exception("operator")
+                    self.store.event("error", "operator", f"operator cycle failed: {e}")
+                finally:
+                    self.status["operator"] = "idle"
+                    self.status["operator_last"] = time.time()
+            await asyncio.sleep(oc["interval_minutes"] * 60)
+
     # ---- lifecycle -------------------------------------------------------------------
     async def start(self):
         mode = self.cfg["station"]["mode"]
@@ -210,7 +228,8 @@ class Orchestrator:
         if not self.risk.state.killed:
             await asyncio.to_thread(self.seed)
         self._tasks = [asyncio.create_task(c()) for c in
-                       (self.risk_loop, self.research_loop, self.agent_loop, self.stocks_loop)]
+                       (self.risk_loop, self.research_loop, self.agent_loop, self.stocks_loop,
+                        self.operator_loop)]
 
     async def stop(self, stop_bots: bool = False):
         for t in self._tasks:

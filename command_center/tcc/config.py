@@ -34,6 +34,9 @@ DEFAULTS = {
     "agents": {"enabled": True, "interval_minutes": 60, "providers": ["anthropic", "xai"],
                "anthropic_model": "claude-opus-5-5", "anthropic_effort": "medium",
                "xai_model": "grok-4", "min_paper_trades": 15},
+    # Operator: autonomous tool-using agent + chat control (paper-only, tighten-only, no kill reset)
+    "operator": {"enabled": True, "interval_minutes": 15, "max_steps": 8, "providers": None,
+                 "connectors": [], "connector_timeout_s": 60},
     "stocks": {
         "enabled": True, "auto_trade": True,        # paper only (Alpaca paper endpoint is hard-coded)
         "check_minutes": 15, "max_positions": 8, "max_new_per_day": 3, "risk_per_trade": 0.01,
