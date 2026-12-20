@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Trading Command Center</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
 <style>
 :root{--bg:#0b0e14;--panel:#121722;--panel2:#171e2c;--line:#243047;--text:#d8e0ee;--muted:#7d8aa3;
 --green:#2fd28a;--red:#ff5c6c;--amber:#f5b84a;--blue:#58a6ff;--violet:#a78bfa}
@@ -44,6 +45,20 @@ td.desc{white-space:normal;max-width:380px;color:var(--muted);font-size:12px}
 .note{font-size:12px;color:var(--muted);line-height:1.5}
 .pill{display:inline-block;padding:1px 6px;border-radius:4px;background:var(--panel2);border:1px solid var(--line);font-size:11px}
 pre{white-space:pre-wrap;background:#080a0f;padding:8px;border-radius:6px;max-height:260px;overflow:auto;font-size:11px}
+select{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:4px 6px;font:inherit}
+.ctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.ctl label{color:var(--muted);font-size:11px;display:flex;gap:4px;align-items:center}
+#tv{height:440px;border-radius:8px;overflow:hidden}
+.legend{display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;font-size:11px;color:var(--muted)}
+.legend i{display:inline-block;width:10px;height:3px;border-radius:2px;vertical-align:middle;margin-right:4px}
+.opcard{display:flex;flex-direction:column}
+.chat{display:flex;flex-direction:column;gap:8px;flex:1;min-height:300px;max-height:440px;overflow:auto;padding-right:4px}
+.msg{padding:8px 10px;border-radius:8px;background:var(--panel2);border:1px solid var(--line);max-width:94%;white-space:pre-wrap;word-break:break-word}
+.msg.user{align-self:flex-end;background:#16304f;border-color:#244a78}
+.msg .meta{font-size:10px;color:var(--muted);margin-bottom:3px;letter-spacing:.04em}
+.msg .steps{margin-top:5px;display:flex;gap:4px;flex-wrap:wrap}
+.chatform{display:flex;gap:6px;margin-top:8px}
+.chatform input{flex:1;width:auto}
 @media (max-width:900px){.span8,.span4,.span6{grid-column:1/-1}main{padding:12px}}
 </style>
 </head>
@@ -62,6 +77,29 @@ pre{white-space:pre-wrap;background:#080a0f;padding:8px;border-radius:6px;max-he
 </header>
 <main>
   <section class="kpis" id="kpis"></section>
+
+  <div class="card span8"><h2>Live chart <span id="chsrc" class="mut" style="text-transform:none;letter-spacing:0"></span></h2>
+    <div class="ctl">
+      <label>Pair <select id="chpair"></select></label>
+      <label>Timeframe <select id="chtf"></select></label>
+      <label>Candles from <select id="chbot"><option value="">market data</option></select></label>
+      <label><input type="checkbox" id="chauto" checked style="width:auto"> auto-refresh</label>
+      <button class="small" onclick="loadChart(true)">reload</button>
+    </div>
+    <div id="tv"></div>
+    <div class="legend"><span><i style="background:#f5b84a"></i>EMA 20</span><span><i style="background:#58a6ff"></i>EMA 50</span>
+      <span><i style="background:#a78bfa"></i>EMA 200</span><span class="pos">▲ bot entry</span><span>▼ bot exit (green win / red loss)</span>
+      <span style="color:#a78bfa">● operator action</span><span>— open trade entry price</span><span id="chinfo"></span></div></div>
+
+  <div class="card span4 opcard"><h2>Operator agent <span id="opbrain" class="pill" style="text-transform:none"></span></h2>
+    <div class="note" id="opstatus"></div>
+    <div class="chat" id="chat"></div>
+    <form class="chatform" onsubmit="sendOp(event)">
+      <input id="opmsg" placeholder="Tell the operator… e.g. 'pause the weakest bot' or 'how is BTC looking?'" autocomplete="off">
+      <button type="submit">Send</button>
+    </form>
+    <div class="ctl" style="margin:8px 0 0"><button class="small" onclick="runOp()">Run check-in now</button>
+      <span class="note">Runs on its own every few minutes. Paper only · can tighten risk, never loosen · can kill, never reset.</span></div></div>
 
   <div class="card span8"><h2>Portfolio equity (all bots)</h2><canvas id="eq" height="110"></canvas></div>
   <div class="card span4"><h2>Risk limits</h2><div id="limits"></div>
@@ -183,6 +221,85 @@ async function refreshStocks(){
 refreshStocks();setInterval(refreshStocks,30000);
 async function showLog(n){const j=await get('/api/bots/'+n+'/log');$('logcard').style.display='';$('logtitle').textContent='Log · '+n;$('log').textContent=j.log||'(empty)'}
 refresh();setInterval(refresh,5000);
+
+// ---------- live chart (TradingView lightweight-charts) ----------
+let tv,cs,vs,emas={},priceLines=[],chartKey='';
+function initChart(){
+  if(tv||!window.LightweightCharts)return !!tv;
+  tv=LightweightCharts.createChart($('tv'),{autoSize:true,layout:{background:{color:'#0f141e'},textColor:'#7d8aa3'},
+    grid:{vertLines:{color:'#18202e'},horzLines:{color:'#18202e'}},rightPriceScale:{borderColor:'#243047'},
+    timeScale:{borderColor:'#243047',timeVisible:true,secondsVisible:false},crosshair:{mode:0}});
+  cs=tv.addCandlestickSeries({upColor:'#2fd28a',downColor:'#ff5c6c',borderVisible:false,wickUpColor:'#2fd28a',wickDownColor:'#ff5c6c'});
+  vs=tv.addHistogramSeries({priceFormat:{type:'volume'},priceScaleId:'vol',lastValueVisible:false,priceLineVisible:false});
+  tv.priceScale('vol').applyOptions({scaleMargins:{top:.82,bottom:0}});
+  for(const [k,c] of [['ema20','#f5b84a'],['ema50','#58a6ff'],['ema200','#a78bfa']])
+    emas[k]=tv.addLineSeries({color:c,lineWidth:1,lastValueVisible:false,priceLineVisible:false,crosshairMarkerVisible:false});
+  return true;
+}
+function fillSelect(el,vals,labels){const cur=el.value;el.innerHTML=(el.id==='chbot'?'<option value="">market data</option>':'')+
+  vals.map((v,i)=>`<option value="${esc(v)}">${esc(labels?labels[i]:v)}</option>`).join('');if([...el.options].some(o=>o.value===cur))el.value=cur}
+function snap(times,t){let lo=0,hi=times.length-1;if(hi<0||t<times[0])return null;while(lo<hi){const m=(lo+hi+1)>>1;if(times[m]<=t)lo=m;else hi=m-1}return times[lo]}
+async function loadChart(fit){
+  if(!initChart()){$('chsrc').textContent='· chart library did not load (offline?)';return}
+  const pair=$('chpair').value,tf=$('chtf').value||'1h',bot=$('chbot').value;
+  const q=new URLSearchParams({timeframe:tf,limit:'500'});if(pair)q.set('pair',pair);if(bot)q.set('bot',bot);
+  let d;try{const r=await fetch('/api/chart?'+q);d=await r.json();if(!r.ok)throw new Error(d.detail||r.status)}
+  catch(e){$('chsrc').textContent='· '+e.message;return}
+  if(!$('chpair').options.length){fillSelect($('chpair'),d.pairs);fillSelect($('chtf'),d.timeframes);$('chtf').value=d.timeframe;$('chpair').value=d.pair}
+  fillSelect($('chbot'),d.bots,d.bots.map(b=>'bot '+b));
+  $('chsrc').textContent='· '+d.pair+' '+d.timeframe+' · '+d.source;
+  cs.setData(d.candles);vs.setData(d.volume);
+  for(const k in emas)emas[k].setData(d.indicators[k]||[]);
+  const times=d.candles.map(c=>c.time),mk=[];
+  for(const t of d.trades){
+    const to=snap(times,t.open_t);if(to)mk.push({time:to,position:'belowBar',color:'#2fd28a',shape:'arrowUp',text:t.bot.replace('ft-','')});
+    if(t.close_t){const tc=snap(times,t.close_t);if(tc)mk.push({time:tc,position:'aboveBar',color:(t.profit||0)>=0?'#2fd28a':'#ff5c6c',shape:'arrowDown',
+      text:((t.profit||0)*100).toFixed(1)+'%'})}}
+  for(const a of d.actions){const ta=snap(times,a.time);if(ta)mk.push({time:ta,position:'aboveBar',color:'#a78bfa',shape:'circle',text:'OP'})}
+  if(bot)for(const s of d.signals){const ts=snap(times,s.time);if(ts)mk.push({time:ts,position:s.kind.startsWith('entry')?'belowBar':'aboveBar',
+    color:'#7d8aa3',shape:'square',size:0.4})}
+  mk.sort((a,b)=>a.time-b.time);cs.setMarkers(mk);
+  priceLines.forEach(p=>cs.removePriceLine(p));
+  priceLines=d.trades.filter(t=>t.is_open).map(t=>cs.createPriceLine({price:t.open_rate,color:'#f5b84a',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:t.bot.replace('ft-','')}));
+  const last=d.candles.at(-1),first=d.candles[0];
+  $('chinfo').innerHTML=last?`last <b>${last.close}</b> · window <span class="${cls(last.close-first.close)}">${pct(last.close/first.close-1)}</span> · ${d.trades.length} trade(s) on this pair`:'';
+  const key=d.pair+d.timeframe+bot;if(fit||key!==chartKey){tv.timeScale().fitContent();chartKey=key}
+}
+['chpair','chtf','chbot'].forEach(id=>$(id).onchange=()=>loadChart(true));
+loadChart(true);setInterval(()=>{if($('chauto').checked)loadChart(false)},30000);
+
+// ---------- operator agent chat ----------
+let opCount=-1;
+function authHeaders(){const h={'Content-Type':'application/json'};if(tok.value)h.Authorization='Bearer '+tok.value;return h}
+async function refreshOp(){
+  try{
+  const d=await get('/api/operator?limit=60');
+  $('opbrain').textContent={anthropic:'Claude',xai:'Grok',rules:'rules (no AI key)'}[d.brain]||d.brain;
+  $('opstatus').innerHTML=`${d.enabled?'Autonomous every '+d.interval_minutes+' min':'Autonomous loop OFF'} · ${esc(d.status)}`+
+    (d.last_run?` · last check-in ${ago(d.last_run)} ago`:' · first check-in ~90s after start')+
+    (d.paused_by_operator.length?` · <span class="neg">paused by operator: ${d.paused_by_operator.map(esc).join(', ')}</span>`:'');
+  if(d.history.length===opCount)return;opCount=d.history.length;
+  const box=$('chat');
+  box.innerHTML=d.history.map(m=>m.role==='user'
+    ?`<div class="msg user"><div class="meta">YOU · ${ago(m.ts)} ago</div>${esc(m.text)}</div>`
+    :`<div class="msg"><div class="meta">OPERATOR · ${esc(m.brain||'')} · ${m.trigger==='auto'?'autonomous check-in':'reply'} · ${ago(m.ts)} ago</div>${esc(m.text)}
+      ${(m.steps||[]).length?`<div class="steps">${m.steps.map(s=>`<span class="pill ${s.ok?'pos':'neg'}">${s.ok?'✓':'✗'} ${esc(s.tool)}</span>`).join('')}</div>`:''}</div>`).join('')
+    ||'<p class="note">No messages yet. The operator will post its first check-in shortly, or ask it something.</p>';
+  box.scrollTop=box.scrollHeight;
+  }catch(e){$('opstatus').textContent='operator unavailable: '+e}
+}
+async function sendOp(ev){
+  ev.preventDefault();const text=$('opmsg').value.trim();if(!text)return;$('opmsg').value='';
+  const box=$('chat');box.insertAdjacentHTML('beforeend',`<div class="msg user"><div class="meta">YOU · now</div>${esc(text)}</div><div class="msg" id="thinking"><div class="meta">OPERATOR</div>thinking…</div>`);
+  box.scrollTop=box.scrollHeight;
+  const r=await fetch('/api/operator/chat',{method:'POST',headers:authHeaders(),body:JSON.stringify({text})});
+  if(!r.ok){const j=await r.json().catch(()=>({}));$('thinking').textContent='Error: '+(j.detail||r.status)}
+  opCount=-1;await refreshOp();refresh();loadChart(false);
+}
+async function runOp(){$('opstatus').textContent='running check-in…';
+  const r=await fetch('/api/operator/run',{method:'POST',headers:authHeaders()});if(!r.ok)alert('check-in failed: '+r.status);
+  opCount=-1;refreshOp();refresh();loadChart(false)}
+refreshOp();setInterval(refreshOp,5000);
 </script>
 </body>
 </html>

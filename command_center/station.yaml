@@ -69,6 +69,16 @@ agents:
   xai_model: grok-4
   min_paper_trades: 15
 
+operator:                         # autonomous Operator agent + dashboard chat
+  enabled: true
+  interval_minutes: 15            # autonomous check-in cadence
+  max_steps: 8                    # max tool calls per check-in / chat reply
+  # Brain: uses agents.providers order (Claude -> Grok); deterministic rules when no key is set.
+  # CLI-Anything connectors the Operator may run (install with: cli-hub install <name>).
+  # Empty = none. Example: [obsidian, n8n]  -> cli-anything-obsidian, cli-anything-n8n
+  connectors: []
+  connector_timeout_s: 60
+
 stocks:                           # stock dip desk (Alpaca PAPER only)
   enabled: true
   auto_trade: true                # places paper bracket orders after the close when keys are set

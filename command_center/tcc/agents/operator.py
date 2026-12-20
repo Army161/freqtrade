@@ -108,7 +108,7 @@ class Operator:
             raise ValueError(f"unknown tool {tool!r}")
         if tool == "get_overview":
             return {"mode": "LIVE" if (o.cfg["station"]["mode"] == "live" and os.environ.get("TCC_LIVE") == "1")
-                    else "PAPER", "risk": o.risk.state.last, "limits": o.risk.limits,
+                    else "PAPER", "risk": o.risk_view(), "limits": o.risk.limits,
                     "status": {k: v for k, v in o.status.items() if k != "providers"},
                     "bots": S.kv_get("last_bot_snaps", {})}
         if tool == "list_bots":

@@ -41,6 +41,52 @@ tcc kill / tcc reset-kill   # emergency stop
 tcc plan --capital 20       # what a small account can actually do
 ```
 
+## Live chart + Operator agent
+
+The dashboard opens on a **live candlestick chart** (TradingView lightweight-charts) next to the
+**Operator** chat:
+
+- **Chart:** pick a pair, timeframe and candle source. "Market data" reads your downloaded Freqtrade
+  data, or the exchange's public candles if none are downloaded yet. Pick a bot to see exactly the
+  candles and entry/exit signals its strategy sees.
+  - Overlays: EMA 20/50/200, volume, every bot's entries (▲) and exits (▼, green win / red loss),
+    dashed lines at open-trade entry prices, and violet ● markers where the Operator acted.
+  - Updates every 30 s.
+- **Operator:** an autonomous agent that checks the station every `operator.interval_minutes`
+  (default 15) and acts through tools:
+  - Read: overview, bots, leaderboard, events, logs, market.
+  - Act: pause/resume/exit/retire bots, deploy paper bots, run research, run the agent crew,
+    tighten limits, kill switch, stock scan.
+  - Connect: allow-listed CLI-Anything CLIs.
+  - Chat with it in the panel ("pause the weakest bot", "how is SOL looking?").
+  - **Brain:** Claude (`ANTHROPIC_API_KEY`), then Grok (`XAI_API_KEY`), then built-in rules
+    that still brake on drawdown, resume when calm and keep research fresh.
+  - **Hard limits, enforced in code:** paper deploys only; risk limits can only be tightened;
+    it can trip the kill switch but never reset it. Every action is logged and drawn on the chart.
+
+## CLI-Anything
+
+- **`cli-anything-tcc`** (`agent-harness/`) is a [CLI-Anything](https://github.com/Army161/CLI-Anything)
+  harness for this station.
+  - Any agent (Claude Code, Freefall, Hermes, cron) can run `cli-anything-tcc --json status | chart
+    BTC/USDT | operator chat "..."`.
+  - Install it with `pip install -e command_center/agent-harness`.
+  - See its [SKILL.md](agent-harness/cli_anything/tcc/skills/SKILL.md).
+- **Connections:** the Operator can call other CLI-Anything CLIs, for example Obsidian notes, n8n
+  workflows or the browser.
+  - Install one with `cli-hub install <name>`.
+  - Add it to `station.yaml → operator.connectors`.
+  - Only allow-listed CLIs run. They run without a shell, with `--json` and a timeout.
+
+## Windows (native)
+
+```powershell
+cd freqtrade
+python -m venv .venv; .\.venv\Scripts\pip install -r requirements.txt -e . -e command_center -e command_center/agent-harness
+cd command_center; copy .env.example .env      # optional keys
+..\.venv\Scripts\tcc up                        # http://127.0.0.1:8800
+```
+
 ## Stock dip desk (Alpaca paper)
 
 ![dip desk](docs/dip_desk.png)

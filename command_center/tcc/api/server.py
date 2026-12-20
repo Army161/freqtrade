@@ -53,7 +53,7 @@ def create_app(config_path: str | None = None, start_loops: bool = True) -> Fast
         st = cfg["station"]
         live = st["mode"] == "live" and os.environ.get("TCC_LIVE") == "1"
         return {"station": st["name"], "mode": "LIVE" if live else "PAPER",
-                "exchange": st["exchange"], "pairs": st["pairs"], "risk": orch.risk.state.last,
+                "exchange": st["exchange"], "pairs": st["pairs"], "risk": orch.risk_view(),
                 "limits": orch.risk.limits, "bots": bots, "genomes": g, "runs": runs,
                 "status": orch.status, "uptime_s": time.time() - orch.status["started"],
                 "plan": small_account_plan(cfg["capital"]["live_capital"],

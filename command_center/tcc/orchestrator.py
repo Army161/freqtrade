@@ -74,6 +74,11 @@ class Orchestrator:
         self._tasks: list[asyncio.Task] = []
         self._research_lock = asyncio.Lock()
 
+    def risk_view(self) -> dict:
+        """Last risk tick, with the kill switch read live (a kill must show at once, not next tick)."""
+        return {**(self.risk.state.last or {}), "killed": self.risk.state.killed,
+                "kill_reason": self.risk.state.kill_reason}
+
     # ---- bootstrapping ---------------------------------------------------------------
     def seed(self) -> None:
         if self.store.query("SELECT 1 FROM bots WHERE engine='freqtrade' LIMIT 1"):
