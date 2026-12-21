@@ -108,11 +108,13 @@ const cls=x=>x>0?'pos':x<0?'neg':'mut';
 const ago=t=>{const s=Date.now()/1000-t;return s<60?Math.round(s)+'s':s<3600?Math.round(s/60)+'m':s<86400?Math.round(s/3600)+'h':Math.round(s/86400)+'d'};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 async function get(u){const r=await fetch(base()+u,{headers:hdr()});
-  if(r.status===401||r.status===403){const j=await r.json().catch(()=>({}));throw new Error(j.detail||('HTTP '+r.status))}
+  if(!r.ok)throw new Error(await responseError(r));
   return r.json()}
+async function responseError(r){const j=await r.json().catch(()=>null);
+  return typeof j?.detail==='string'&&j.detail?j.detail:`HTTP ${r.status}${r.statusText?' '+r.statusText:''}`}
 async function act(u){let r;try{r=await fetch(base()+u,{method:'POST',headers:hdr()})}
   catch(e){alert('Station not reachable: '+e.message);return}
-  const j=await r.json().catch(()=>({}));if(!r.ok)alert(JSON.stringify(j));refresh()}
+  if(!r.ok)alert('Action failed: '+await responseError(r));refresh()}
 let chart;
 function kpi(l,v,c=''){return `<div class="kpi"><div class="l">${l}</div><div class="v ${c}">${v}</div></div>`}
 async function refresh(){
